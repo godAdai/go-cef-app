@@ -23,6 +23,7 @@ set(COMMON_SOURCES
 )
 
 if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
     add_library(gocef SHARED ${COMMON_SOURCES} win_window.cpp)
     target_include_directories(gocef PRIVATE ${CEF_ROOT})
     target_link_libraries(gocef PRIVATE
@@ -31,6 +32,8 @@ if(WIN32)
         ${CEF_STANDARD_LIBS}
         dwmapi
     )
+    set_property(TARGET gocef PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
     set_property(TARGET gocef PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 elseif(APPLE)
