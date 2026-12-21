@@ -1,6 +1,9 @@
-
 cmake_minimum_required(VERSION 3.19)
 project(gocef LANGUAGES C CXX)
+
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,13 +35,10 @@ if(WIN32)
         ${CEF_STANDARD_LIBS}
         dwmapi
     )
-    # 统一使用静态运行时库，避免与 libcef_dll_wrapper 发生 /MT 与 /MD 链接冲突
     set_property(TARGET gocef PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 elseif(APPLE)
     # ---------------- macOS 平台 ----------------
-    enable_language(OBJCXX)
-
     # 1. 主程序动态库 libgocef.dylib
     add_library(gocef SHARED ${COMMON_SOURCES} mac_window.mm)
     target_include_directories(gocef PRIVATE ${CEF_ROOT})
@@ -47,7 +47,6 @@ elseif(APPLE)
         ${CEF_STANDARD_LIBS}
         "-framework Cocoa"
     )
-    # 设置运行时搜索路径，确保动态库能定位到同级或 Frameworks 下的依赖
     set_target_properties(gocef PROPERTIES
         BUILD_WITH_INSTALL_RPATH ON
         INSTALL_RPATH "@loader_path;@loader_path/../Frameworks"
@@ -79,7 +78,6 @@ elseif(UNIX)
         ${CEF_STANDARD_LIBS}
         ${GTK3_LIBRARIES}
     )
-    # 让 libgocef.so 优先从自身所在目录加载 libcef.so
     set_target_properties(gocef PROPERTIES
         BUILD_WITH_INSTALL_RPATH ON
         INSTALL_RPATH "$ORIGIN"
