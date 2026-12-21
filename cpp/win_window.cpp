@@ -1,4 +1,3 @@
-
 #include "platform_window.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -7,21 +6,25 @@
 
 #pragma comment(lib, "dwmapi.lib")
 
-// 在 CefInitialize 前启用高 DPI 感知，防止高分屏下页面模糊
+#define WM_GO_DRAG (WM_APP + 1)
+
 void platform_pre_init() {
     SetProcessDPIAware();
 }
 
-// 无边框原生宿主窗口过程（支持四边/四角缩放 + 最大化尺寸修正）
 static LRESULT CALLBACK FramelessWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_GO_DRAG:
+            // 在主 UI 线程中触发系统级窗口拖拽（支持 Aero Snap 贴边分屏）
+            ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+
         case WM_NCCALCSIZE:
-            // 返回 0 彻底隐藏原生标题栏与系统边框，保留客户区完整绘制
             if (wp == TRUE) return 0;
             break;
 
         case WM_NCHITTEST: {
-            // 仅在非最大化状态下允许鼠标悬停窗口四周 6px 边缘调整大小
             if (!IsZoomed(hwnd)) {
                 const int border = 6;
                 RECT rc;
@@ -51,7 +54,6 @@ static LRESULT CALLBACK FramelessWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             if (cef_hwnd) {
                 RECT rc;
                 GetClientRect(hwnd, &rc);
-                // Windows 无边框窗口最大化时会向屏幕外溢出系统边框宽度，需内缩修正
                 if (wp == SIZE_MAXIMIZED) {
                     int pad = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
                     MoveWindow(cef_hwnd, pad, pad, rc.right - pad * 2, rc.bottom - pad * 2, TRUE);
@@ -68,6 +70,7 @@ static LRESULT CALLBACK FramelessWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
+
 void* platform_create_window(const char* title, int width, int height, const char* url, CefRefPtr<CefClient> client) {
     HINSTANCE hInst = GetModuleHandle(nullptr);
 
@@ -80,14 +83,12 @@ void* platform_create_window(const char* title, int width, int height, const cha
     wc.lpszClassName = L"GoCefFramelessHost";
     RegisterClassExW(&wc);
 
-    // UTF-8 标题转 UTF-16
     int wlen = MultiByteToWideChar(CP_UTF8, 0, title, -1, nullptr, 0);
     std::wstring wtitle(wlen > 0 ? wlen : 1, 0);
     if (wlen > 0) {
         MultiByteToWideChar(CP_UTF8, 0, title, -1, &wtitle[0], wlen);
     }
 
-    // 计算屏幕居中坐标
     int sx = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
     int sy = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
 
@@ -100,11 +101,9 @@ void* platform_create_window(const char* title, int width, int height, const cha
         nullptr, nullptr, hInst, nullptr
     );
 
-    // 扩展 DWM 玻璃边距（1px），恢复 Windows 原生阴影与 Win11 圆角特效
     MARGINS margins = { 1, 1, 1, 1 };
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-    // 获取客户区尺寸并将 CEF 浏览器作为子窗口嵌入
     RECT rc;
     GetClientRect(hwnd, &rc);
     CefWindowInfo window_info;
@@ -122,8 +121,8 @@ void platform_window_action(void* native_win, const char* action) {
     std::string act(action);
 
     if (act == "drag") {
-        ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        // 跨线程安全投递给主 UI 线程执行拖拽
+        PostMessageW(hwnd, WM_GO_DRAG, 0, 0);
     } else if (act == "min") {
         ShowWindow(hwnd, SW_MINIMIZE);
     } else if (act == "max") {
