@@ -1,1 +1,56 @@
+name: 🐛 Bug 反馈 (Bug Report)
+description: 报告程序崩溃、界面渲染异常或跨平台兼容性问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量完整填写以下信息，以便快速复现和定位问题。
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统平台 (OS)
+      options:
+        - Windows (x64)
+        - macOS (Apple Silicon / ARM64)
+        - macOS (Intel / x64)
+        - Linux (Ubuntu / Debian x64)
+        - 其他 Linux 发行版
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 使用的版本号 / Commit
+      placeholder: 例如：v1.0.0 或 main 分支最新代码
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请清晰描述发生了什么，以及如何一步步触发该问题
+      placeholder: |
+        1. 启动程序后...
+        2. 点击某按钮...
+        3. 出现异常现象...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 正常情况下应该呈现什么效果？
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错日志或截图
+      description: 如果是云端 Actions 编译失败，请粘贴红字报错日志；如果是运行时异常，可直接将截图拖入此处
+      render: text
 
