@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"https://github.com"
+	"github.com/ebitengine/purego"
 )
 
 //go:embed all:frontend
