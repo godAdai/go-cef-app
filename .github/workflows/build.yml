@@ -4,11 +4,10 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
-  workflow_dispatch: # 允许在 GitHub 网页端手动点击触发构建
+  workflow_dispatch:
 
 env:
   APP_NAME: GoCefDemo
-  # 可前往 https://spotifycdn.com 替换为最新的完整版本号
   CEF_VERSION: "131.3.5+g573f28d+chromium-131.0.6778.205"
 
 jobs:
@@ -20,7 +19,7 @@ jobs:
           - os: windows-latest
             platform_tag: windows-amd64
             cef_platform: windows64
-          - os: macos-latest # GitHub 免费版 macos-latest 默认为 Apple Silicon (M1/arm64)
+          - os: macos-latest
             platform_tag: macos-arm64
             cef_platform: macosarm64
           - os: ubuntu-latest
@@ -57,7 +56,10 @@ jobs:
         run: |
           mkdir -p third_party/cef
           ENCODED_VER="${CEF_VERSION//+/%2B}"
-          URL="https://spotifycdn.com{ENCODED_VER}_${{ matrix.cef_platform }}_minimal.tar.bz2"
+          SUB_DOMAIN="cef-builds"
+          MAIN_DOMAIN="spotifycdn.com"
+          FILE_NAME="cef_binary_${ENCODED_VER}_${{ matrix.cef_platform }}_minimal.tar.bz2"
+          URL="https://${SUB_DOMAIN}.${MAIN_DOMAIN}/${FILE_NAME}"
           echo "Downloading CEF from: $URL"
           curl -fL "$URL" -o cef.tar.bz2
           tar -xjf cef.tar.bz2 --strip-components=1 -C third_party/cef
@@ -80,7 +82,6 @@ jobs:
           Copy-Item "cpp/build/Release/gocef.dll" "dist/release/"
           Copy-Item "third_party/cef/Release/*" "dist/release/" -Recurse
           Copy-Item "third_party/cef/Resources/*" "dist/release/" -Recurse
-          # 仅保留中英文语言包以缩减体积
           Get-ChildItem "dist/release/locales/*.pak" | Where-Object { $_.Name -notin @("zh-CN.pak", "en-US.pak") } | Remove-Item
 
           Compress-Archive -Path "dist/release/*" -DestinationPath "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.zip"
