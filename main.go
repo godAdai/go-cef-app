@@ -63,26 +63,6 @@ func getExeDir() string {
 	return filepath.Dir(exe)
 }
 
-// loadCrossPlatformLibs 自动按操作系统加载对应的 gocef 动态库与系统 libc malloc
-func loadCrossPlatformLibs() error {
-	exeDir := getExeDir()
-
-	var gocefLibPath string
-	var libcName string
-
-	switch runtime.GOOS {
-	case "windows":
-		gocefLibPath = filepath.Join(exeDir, "gocef.dll")
-		libcName = "ucrtbase.dll"
-	case "darwin":
-		gocefLibPath = filepath.Join(exeDir, "libgocef.dylib")
-		libcName = "/usr/lib/libSystem.B.dylib"
-	case "linux":
-		gocefLibPath = filepath.Join(exeDir, "libgocef.so")
-		libcName = "libc.so.6"
-	default:
-		return fmt.Errorf("不支持的操作系统: %s", runtime.GOOS)
-	}
 
 	// 1. 加载系统 C 库获取标准 malloc
 	libc, err := purego.Dlopen(libcName, purego.RTLD_NOW|purego.RTLD_GLOBAL)
