@@ -82,18 +82,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           cmake -S cpp -B cpp/build -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build cpp/build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           New-Item -ItemType Directory -Force -Path dist/release
           go build -ldflags="-s -w -H=windowsgui" -o "dist/release/${{ env.APP_NAME }}.exe" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          Copy-Item "cpp/build/Release/gocef.dll" "dist/release/"
+          # 自动定位并拷贝编译出的 gocef.dll
+          $dllFile = Get-ChildItem -Path "cpp/build" -Recurse -Filter "gocef.dll" | Select-Object -First 1
+          if (-not $dllFile) { throw "未找到 gocef.dll" }
+          Copy-Item $dllFile.FullName "dist/release/"
+
           Copy-Item "third_party/cef/Release/*" "dist/release/" -Recurse
           Copy-Item "third_party/cef/Resources/*" "dist/release/" -Recurse
           Get-ChildItem "dist/release/locales/*.pak" | Where-Object { $_.Name -notin @("zh-CN.pak", "en-US.pak") } | Remove-Item
 
           Compress-Archive -Path "dist/release/*" -DestinationPath "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.zip"
+
 
       # ==================== macOS 构建流程 ====================
       - name: 8. [macOS] 编译 .app Bundle 并打包
