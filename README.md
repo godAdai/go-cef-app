@@ -3,6 +3,9 @@
 
 **Go-CEF** 是一个极简、纯净的跨平台桌面应用基础架构。它不依赖 Node.js（非 Electron），不依赖 Qt / Lazarus 等庞大控件库（非 QCefView / ENERGY），也不受操作系统自带 WebView 版本碎片化限制（非 Wails / Tauri 默认模式）。
 
+<img width="960" height="641" alt="00000" src="https://github.com/user-attachments/assets/a11f9e2b-95e5-4993-9faa-0f7610f5a74b" />
+
+
 本项目通过不到 500 行的纯 C ABI 胶水层将 **CEF (Chromium Embedded Framework)** 封装为标准动态库（`.dll` / `.dylib` / `.so`），由 **Go** 直接动态加载驱动，实现**固定现代 Chromium 内核渲染**、**前端静态资源全内存打包**以及 **JS ↔ Go 双向异步通信**。
 
 ---
