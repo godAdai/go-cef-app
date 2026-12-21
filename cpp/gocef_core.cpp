@@ -75,9 +75,19 @@ public:
     }
 
     void GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t& response_length, CefString& redirectUrl) override {
+    void GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t& response_length, CefString& redirectUrl) override {
         response->SetStatus(status_code_);
-        response->SetMimeType(mime_type_);
+        // 剥离 "; charset=..." 后缀，仅传纯 MIME 类型给 SetMimeType（否则新版 CEF 会回退成 text/plain）
+        std::string pure_mime = mime_type_;
+        size_t semi = pure_mime.find(';');
+        if (semi != std::string::npos) {
+            pure_mime = pure_mime.substr(0, semi);
+        }
+        response->SetMimeType(pure_mime);
+        response->SetCharset("utf-8");
         response_length = static_cast<int64_t>(data_.size());
+    }
+
     }
 
     bool Read(void* data_out, int bytes_to_read, int& bytes_read, CefRefPtr<CefResourceReadCallback> callback) override {
