@@ -20,6 +20,7 @@
 #include "include/cef_app.h"
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
+#include "include/cef_context_menu_handler.h" 
 #include "include/cef_scheme.h"
 #include "include/wrapper/cef_helpers.h"
 #include "include/wrapper/cef_message_router.h"
@@ -188,7 +189,10 @@ public:
     }
 };
 
-class GoCefClient : public CefClient, public CefLifeSpanHandler, public CefRequestHandler {
+class GoCefClient : public CefClient,
+                    public CefLifeSpanHandler,
+                    public CefRequestHandler,
+                    public CefContextMenuHandler {
 public:
     explicit GoCefClient(GoCefWindowInstance* win_inst) : win_inst_(win_inst) {
         CefMessageRouterConfig config;
@@ -203,6 +207,15 @@ public:
 
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+    CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+
+    // 禁用浏览器默认右键菜单（移除 Back / Reload / View page source / Inspect）
+    void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
+                             CefRefPtr<CefFrame> frame,
+                             CefRefPtr<CefContextMenuParams> params,
+                             CefRefPtr<CefMenuModel> model) override {
+        model->Clear();
+    }
 
     bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
                        CefRefPtr<CefFrame> frame,
@@ -247,6 +260,7 @@ private:
     GoMessageHandler* handler_ = nullptr;
     IMPLEMENT_REFCOUNTING(GoCefClient);
 };
+
 
 // ==================== 4. 导出给 Go 的纯 C ABI 接口 ====================
 int gocef_init(OnJsCallGoCallback rpc_cb, OnLoadAssetCallback asset_cb) {
