@@ -1,4 +1,3 @@
-
 //go:build windows
 
 package main
@@ -9,11 +8,9 @@ import (
 	"unsafe"
 )
 
-
 func loadCrossPlatformLibs() error {
 	exeDir := getExeDir()
 
-	// 1. 加载 Windows 标准 C 库 ucrtbase.dll 获取 malloc
 	ucrt := syscall.NewLazyDLL("ucrtbase.dll")
 	mallocProc := ucrt.NewProc("malloc")
 	libcMalloc = func(size uintptr) uintptr {
@@ -21,7 +18,6 @@ func loadCrossPlatformLibs() error {
 		return r1
 	}
 
-	// 2. 加载同级目录下的 gocef.dll
 	dll := syscall.NewLazyDLL(filepath.Join(exeDir, "gocef.dll"))
 	if err := dll.Load(); err != nil {
 		return err
