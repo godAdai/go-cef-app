@@ -1,6 +1,6 @@
 #include "include/cef_app.h"
 #include "include/cef_scheme.h"
-#include "include/wrapper/cef_cef_library_loader.h"
+#include "include/wrapper/cef_library_loader.h"
 #include "include/wrapper/cef_message_router.h"
 
 class HelperRenderApp : public CefApp, public CefRenderProcessHandler {
@@ -42,7 +42,6 @@ private:
 };
 
 int main(int argc, char* argv[]) {
-    // 动态加载位于主应用 Frameworks/ 目录下的 CEF 核心 Framework
     CefScopedLibraryLoader library_loader;
     if (!library_loader.LoadInHelper()) {
         return 1;
@@ -52,4 +51,3 @@ int main(int argc, char* argv[]) {
     CefRefPtr<HelperRenderApp> app(new HelperRenderApp());
     return CefExecuteProcess(main_args, app, nullptr);
 }
-
