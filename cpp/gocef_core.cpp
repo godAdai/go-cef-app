@@ -1,13 +1,21 @@
-
 #include "gocef.h"
 #include "platform_window.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <string>
+
+#if defined(_WIN32)
+#include <process.h>
+#define GET_PID() _getpid()
+#else
+#include <unistd.h>
+#define GET_PID() getpid()
+#endif
 
 #include "include/cef_app.h"
 #include "include/cef_browser.h"
@@ -25,6 +33,7 @@
 // ==================== 全局状态与回调映射 ====================
 static OnJsCallGoCallback g_go_callback = nullptr;
 static OnLoadAssetCallback g_asset_callback = nullptr;
+static std::filesystem::path g_temp_cache_dir;
 
 static std::mutex g_cb_mutex;
 static std::map<uint64_t, CefRefPtr<CefMessageRouterBrowserSide::Callback>> g_pending_callbacks;
@@ -43,12 +52,10 @@ public:
         handle_request = true;
         std::string url = request->GetURL().ToString();
 
-        // 提取 "app://local/" 后的相对路径
         const std::string prefix = "app://local/";
         std::string path = (url.find(prefix) == 0) ? url.substr(prefix.size()) : "index.html";
         if (path.empty()) path = "index.html";
 
-        // 剥离 URL 查询参数与锚点 (?v=1#hash)
         size_t qpos = path.find_first_of("?#");
         if (qpos != std::string::npos) {
             path = path.substr(0, qpos);
@@ -61,7 +68,7 @@ public:
 
             if (g_asset_callback(path.c_str(), &raw_data, &raw_len, mime_buf, sizeof(mime_buf)) == 1 && raw_data != nullptr) {
                 data_.assign(static_cast<char*>(raw_data), static_cast<size_t>(raw_len));
-                std::free(raw_data); // 释放 Go 侧通过 C malloc 分配的内存
+                std::free(raw_data);
                 mime_type_ = mime_buf[0] ? mime_buf : "application/octet-stream";
                 status_code_ = 200;
                 return true;
@@ -69,22 +76,23 @@ public:
         }
 
         status_code_ = 404;
-        mime_type_ = "text/plain; charset=utf-8";
+        mime_type_ = "text/plain";
         data_ = "404 Not Found: " + path;
         return true;
     }
 
     void GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t& response_length, CefString& redirectUrl) override {
         response->SetStatus(status_code_);
+        // 剥离 "; charset=..." 后缀，仅传纯 MIME 类型给 SetMimeType
         std::string pure_mime = mime_type_;
         size_t semi = pure_mime.find(';');
         if (semi != std::string::npos) {
             pure_mime = pure_mime.substr(0, semi);
         }
         response->SetMimeType(pure_mime);
+        response->SetCharset("utf-8");
         response_length = static_cast<int64_t>(data_.size());
     }
-
 
     bool Read(void* data_out, int bytes_to_read, int& bytes_read, CefRefPtr<CefResourceReadCallback> callback) override {
         size_t remain = data_.size() - offset_;
@@ -118,9 +126,14 @@ public:
     IMPLEMENT_REFCOUNTING(GoSchemeHandlerFactory);
 };
 
-// ==================== 2. 渲染进程处理器 (注入 window.cefQuery) ====================
+// ==================== 2. 渲染进程处理器 (注入 window.cefQuery 与纯净 Alloy 模式) ====================
 class GoCefRenderApp : public CefApp, public CefRenderProcessHandler {
 public:
+    void OnBeforeCommandLineProcessing(const CefString& process_type, CefRefPtr<CefCommandLine> command_line) override {
+        command_line->AppendSwitch("use-alloy-style");
+        command_line->AppendSwitch("disable-chrome-login-prompt");
+    }
+
     void OnRegisterCustomSchemes(CefRawPtr<CefSchemeRegistrar> registrar) override {
         registrar->AddCustomScheme(
             "app",
@@ -157,7 +170,6 @@ private:
     IMPLEMENT_REFCOUNTING(GoCefRenderApp);
 };
 // ==================== 3. 浏览器主进程路由与生命周期 ====================
-// ==================== 3. 浏览器主进程路由与生命周期 ====================
 class GoMessageHandler : public CefMessageRouterBrowserSide::Handler {
 public:
     bool OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int64_t query_id,
@@ -192,7 +204,6 @@ public:
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
 
-    // 拦截任何未受控的新窗口弹窗（防止跳转到默认 Google 页面）
     bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
                        CefRefPtr<CefFrame> frame,
                        int popup_id,
@@ -268,8 +279,14 @@ int gocef_init(OnJsCallGoCallback rpc_cb, OnLoadAssetCallback asset_cb) {
     CefSettings settings;
     settings.no_sandbox = true;
     settings.multi_threaded_message_loop = false;
-    settings.log_severity = LOGSEVERITY_DISABLE; // 禁用 debug.log 文件生成
-    CefString(&settings.cache_path).FromASCII(""); // 纯内存无痕缓存，消除多开文件锁冲突
+    settings.log_severity = LOGSEVERITY_DISABLE;
+
+    // 按当前进程 PID 分配独立的临时 root_cache_path，消除多开时的 Chromium 单例锁冲突
+    std::error_code ec;
+    g_temp_cache_dir = std::filesystem::temp_directory_path(ec) / ("gocef_cache_" + std::to_string(GET_PID()));
+    std::filesystem::create_directories(g_temp_cache_dir, ec);
+    auto u8_path = g_temp_cache_dir.u8string();
+    CefString(&settings.root_cache_path).FromString(std::string(reinterpret_cast<const char*>(u8_path.data()), u8_path.size()));
 
     if (!CefInitialize(main_args, settings, app, nullptr)) {
         return 0;
@@ -323,4 +340,8 @@ void gocef_run_loop() {
 
 void gocef_shutdown() {
     CefShutdown();
+    if (!g_temp_cache_dir.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(g_temp_cache_dir, ec);
+    }
 }
