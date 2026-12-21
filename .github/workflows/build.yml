@@ -1,5 +1,4 @@
-
-name: Build Go CEF App (Windows)
+name: Build Go CEF App (Cross-Platform)
 
 on:
   push:
@@ -8,16 +7,38 @@ on:
       - 'v*'
   pull_request:
     branches: [ "main" ]
-  workflow_dispatch: # 允许在 GitHub Actions 网页手动一键触发构建
+  workflow_dispatch:
 
 env:
   APP_NAME: go-cef-app
-  # 可根据实际需求替换为目标版本的 CEF Windows 64位标准分发包链接 (从 Spotify CEF 自动构建站获取)
-  CEF_DOWNLOAD_URL: "https://spotifycdn.com"
+  CEF_VERSION: "131.3.5"
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            arch: x64
+            goos: windows
+            goarch: amd64
+            cef_platform: windows64
+          - os: macos-latest
+            platform: macos
+            arch: arm64
+            goos: darwin
+            goarch: arm64
+            cef_platform: macosarm64
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            goos: linux
+            goarch: amd64
+            cef_platform: linux64
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: 1. 检出仓库代码
@@ -29,89 +50,93 @@ jobs:
           go-version: '1.23'
           cache: true
 
-      - name: 3. 配置 MSVC 编译环境 (供 CMake 与 CGO 使用)
+      - name: 3. 配置 MSVC (仅 Windows)
+        if: matrix.platform == 'windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      - name: 4. 缓存并下载 CEF SDK
+      - name: 4. 安装 Linux 构建与 GTK3 依赖 (仅 Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libgtk-3-dev libnss3-dev libasound2-dev
+
+      - name: 5. 缓存 CEF SDK
         id: cache-cef
         uses: actions/cache@v4
         with:
           path: cef_sdk
-          key: windows-cef-sdk-131.3.5
+          key: cef-sdk-${{ env.CEF_VERSION }}-${{ matrix.cef_platform }}
 
-      - name: 下载并解压 CEF (若未命中缓存)
+      - name: 下载并解压对应平台 CEF SDK (未命中缓存时)
         if: steps.cache-cef.outputs.cache-hit != 'true'
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force -Path cef_sdk
-          Invoke-WebRequest -Uri "$env:CEF_DOWNLOAD_URL" -OutFile "cef.tar.bz2"
+          mkdir -p cef_sdk
+          # 根据你的实际 CEF 版本替换下载直链 (Spotify CEF CDN 格式)
+          CEF_URL="https://spotifycdn.com{CEF_VERSION}%2Bg573355d%2Bchromium-131.0.6778.109_${matrix.cef_platform}_minimal.tar.bz2"
+          curl -L "$CEF_URL" -o cef.tar.bz2
           tar -xjf cef.tar.bz2 -C cef_sdk --strip-components=1
-          Remove-Item cef.tar.bz2
+          rm -f cef.tar.bz2
 
-      - name: 5. 编译 CEF C++ Wrapper (libcef_dll_wrapper)
-        if: steps.cache-cef.outputs.cache-hit != 'true'
-        shell: pwsh
+      - name: 6. 通过 CMake 编译 cpp/ 跨平台桥接库
+        shell: bash
         run: |
-          cd cef_sdk
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DUSE_SANDBOX=OFF -DCEF_RUNTIME_LIBRARY_FLAG=/MD
-          cmake --build build --config Release --target libcef_dll_wrapper
+          mkdir -p dist
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCEF_ROOT="$PWD/cef_sdk"
+          cmake --build cpp/build --config Release -j4
 
-      - name: 6. 编译 C++ 桥接动态库 (cpp/gocef)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist
-          # 将 cpp/ 目录下的 C++ 源码编译为 gocef.dll，链接 libcef.lib 与 libcef_dll_wrapper.lib
-          cl /LD /O2 /MD /std:c++17 /EHsc /DWIN32 /DNDEBUG `
-            /I"cef_sdk" /I"cpp" `
-            cpp/*.cpp `
-            /Fe:"dist/gocef.dll" `
-            /link /LIBPATH:"cef_sdk/Release" /LIBPATH:"cef_sdk/build/libcef_dll_wrapper/Release" `
-            libcef.lib libcef_dll_wrapper.lib user32.lib shell32.lib
-
-      - name: 7. 编译 Go 主程序 (隐藏黑框窗口)
-        shell: pwsh
+      - name: 7. 编译 Go 主程序 (CGO)
+        shell: bash
         env:
           CGO_ENABLED: "1"
-          GOOS: "windows"
-          GOARCH: "amd64"
-          # 让 CGO 能找到 cpp/gocef.h 头文件与编译出的 gocef.lib
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
           CGO_CPPFLAGS: "-I${{ github.workspace }}/cpp"
           CGO_LDFLAGS: "-L${{ github.workspace }}/dist -lgocef"
         run: |
           go mod tidy
-          go build -ldflags="-s -w -H=windowsgui" -o "dist/${{ env.APP_NAME }}.exe" .
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            go build -ldflags="-s -w -H=windowsgui" -o "dist/${APP_NAME}.exe" .
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            CGO_LDFLAGS="-L${{ github.workspace }}/dist -lgocef -Wl,-rpath,@executable_path/../Frameworks" \
+            go build -ldflags="-s -w" -o "dist/${APP_NAME}" .
+          else
+            CGO_LDFLAGS="-L${{ github.workspace }}/dist -lgocef -Wl,-rpath,\$ORIGIN" \
+            go build -ldflags="-s -w" -o "dist/${APP_NAME}" .
+          fi
 
-      - name: 8. 组装完整运行环境 (前端页面 + CEF 运行时文件)
-        shell: pwsh
+      - name: 8. 组装三端运行环境与资源文件
+        shell: bash
         run: |
-          # 复制前端静态资源 (如使用 //go:embed 打包进 exe，可注释掉此行)
-          if (Test-Path "frontend") {
-            Copy-Item -Recurse -Force "frontend" "dist/frontend"
-          }
-          # 复制 CEF 核心 DLL 与资源文件到 dist 目录
-          Copy-Item -Force "cef_sdk/Release/*.dll" "dist/"
-          Copy-Item -Force "cef_sdk/Release/*.bin" "dist/"
-          Copy-Item -Force "cef_sdk/Resources/*.pak" "dist/"
-          Copy-Item -Force "cef_sdk/Resources/*.dat" "dist/"
-          Copy-Item -Recurse -Force "cef_sdk/Resources/locales" "dist/locales"
+          if [ -d "frontend" ]; then
+            cp -r frontend dist/frontend
+          fi
 
-      - name: 9. 打包并上传构建产物 (Artifacts)
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            cp -f cef_sdk/Release/*.dll dist/
+            cp -f cef_sdk/Release/*.bin dist/
+            cp -f cef_sdk/Resources/*.pak dist/
+            cp -f cef_sdk/Resources/*.dat dist/
+            cp -rf cef_sdk/Resources/locales dist/locales
+          elif [ "${{ matrix.platform }}" = "linux" ]; then
+            cp -f cef_sdk/Release/*.so dist/
+            cp -f cef_sdk/Release/*.bin dist/
+            cp -f cef_sdk/Release/chrome-sandbox dist/ || true
+            cp -f cef_sdk/Resources/*.pak dist/
+            cp -f cef_sdk/Resources/*.dat dist/
+            cp -rf cef_sdk/Resources/locales dist/locales
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            # 复制 Chromium Embedded Framework.framework 到产物目录
+            cp -Rf "cef_sdk/Release/Chromium Embedded Framework.framework" dist/
+          fi
+
+      - name: 9. 上传各平台构建产物 (Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APP_NAME }}-windows-x64
+          name: ${{ env.APP_NAME }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: dist/
           retention-days: 14
-
-      - name: 10. 自动发布 GitHub Release (仅当推送 v* 标签时触发)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        run: |
-          Compress-Archive -Path dist/* -DestinationPath "${{ env.APP_NAME }}-windows-x64.zip"
-        # 配合 softprops/action-gh-release 自动挂载附件
-      - name: 上传 Release 压缩包
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ env.APP_NAME }}-windows-x64.zip
