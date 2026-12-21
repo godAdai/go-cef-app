@@ -157,6 +157,7 @@ private:
     IMPLEMENT_REFCOUNTING(GoCefRenderApp);
 };
 // ==================== 3. 浏览器主进程路由与生命周期 ====================
+// ==================== 3. 浏览器主进程路由与生命周期 ====================
 class GoMessageHandler : public CefMessageRouterBrowserSide::Handler {
 public:
     bool OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int64_t query_id,
@@ -190,6 +191,23 @@ public:
 
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+    // 拦截任何未受控的新窗口弹窗（防止跳转到默认 Google 页面）
+    bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
+                       CefRefPtr<CefFrame> frame,
+                       int popup_id,
+                       const CefString& target_url,
+                       const CefString& target_frame_name,
+                       CefLifeSpanHandler::WindowOpenDisposition target_disposition,
+                       bool user_gesture,
+                       const CefPopupFeatures& popupFeatures,
+                       CefWindowInfo& windowInfo,
+                       CefRefPtr<CefClient>& client,
+                       CefBrowserSettings& settings,
+                       CefRefPtr<CefDictionaryValue>& extra_info,
+                       bool* no_javascript_access) override {
+        return true;
+    }
 
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
         CEF_REQUIRE_UI_THREAD();
@@ -225,7 +243,6 @@ int gocef_init(OnJsCallGoCallback rpc_cb, OnLoadAssetCallback asset_cb) {
     g_asset_callback = asset_cb;
 
 #if defined(__APPLE__)
-    // macOS 动态加载 Chromium Embedded Framework.framework
     static CefScopedLibraryLoader library_loader;
     if (!library_loader.LoadInMain()) {
         return 0;
@@ -240,25 +257,24 @@ int gocef_init(OnJsCallGoCallback rpc_cb, OnLoadAssetCallback asset_cb) {
     CefRefPtr<GoCefRenderApp> app(new GoCefRenderApp());
 
 #if !defined(__APPLE__)
-    // Windows / Linux 主程序兼任多进程子进程入口；macOS 由独立的 Helper.app 处理
     int exit_code = CefExecuteProcess(main_args, app, nullptr);
     if (exit_code >= 0) {
         std::exit(exit_code);
     }
 #endif
 
-    // 初始化平台前置环境（macOS NSApplication 协议 / Linux GTK3 / Windows DPI）
     platform_pre_init();
 
     CefSettings settings;
     settings.no_sandbox = true;
     settings.multi_threaded_message_loop = false;
+    settings.log_severity = LOGSEVERITY_DISABLE; // 禁用 debug.log 文件生成
+    CefString(&settings.cache_path).FromASCII(""); // 纯内存无痕缓存，消除多开文件锁冲突
 
     if (!CefInitialize(main_args, settings, app, nullptr)) {
         return 0;
     }
 
-    // 注册自定义内存资源协议 app://local/
     CefRegisterSchemeHandlerFactory("app", "local", new GoSchemeHandlerFactory());
     return 1;
 }
