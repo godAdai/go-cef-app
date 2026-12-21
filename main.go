@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com + /ebitengine/purego"
+	"github.com/ebitengine/purego"
 )
 
 // 编译时将 frontend 目录下所有静态资源（含多级子目录）打入二进制内存
