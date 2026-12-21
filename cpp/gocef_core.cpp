@@ -17,7 +17,7 @@
 #include "include/wrapper/cef_message_router.h"
 
 #if defined(__APPLE__)
-#include "include/wrapper/cef_cef_library_loader.h"
+#include "include/wrapper/cef_library_loader.h"
 #elif defined(_WIN32)
 #include <windows.h>
 #endif
