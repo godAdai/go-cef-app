@@ -27,12 +27,14 @@ if(WIN32)
     add_library(gocef SHARED ${COMMON_SOURCES} win_window.cpp)
     target_include_directories(gocef PRIVATE ${CEF_ROOT})
     target_link_libraries(gocef PRIVATE
-        libcef_lib
+        "${CEF_ROOT}/Release/libcef.lib"
         libcef_dll_wrapper
         ${CEF_STANDARD_LIBS}
         dwmapi
     )
     set_property(TARGET gocef PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+
 
     set_property(TARGET gocef PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
