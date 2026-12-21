@@ -78,12 +78,17 @@ jobs:
         run: go mod tidy
 
       # ==================== Windows 构建流程 ====================
+      # ==================== Windows 构建流程 ====================
+      - name: 6.5 [Windows] 自动初始化最新 MSVC 编译器环境
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: 7. [Windows] 编译 C++ 动态库与 Go 主程序并打包
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cmake -S cpp -B cpp/build -G "Visual Studio 17 2022" -A x64
+          cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build cpp/build --config Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -102,6 +107,7 @@ jobs:
           Get-ChildItem "dist/release/locales/*.pak" | Where-Object { $_.Name -notin @("zh-CN.pak", "en-US.pak") } | Remove-Item
 
           Compress-Archive -Path "dist/release/*" -DestinationPath "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.zip"
+
 
 
       # ==================== macOS 构建流程 ====================
