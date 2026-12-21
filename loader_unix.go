@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"https://github.com"
+	"github.com"
 )
 
 func loadCrossPlatformLibs() error {
