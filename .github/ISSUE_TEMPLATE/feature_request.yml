@@ -1,1 +1,27 @@
+name: 💡 功能建议 (Feature Request)
+description: 为 Go-CEF 框架提出新特性、API 扩展或改进想法
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 希望解决什么场景或痛点？
+      placeholder: 例如：希望内置系统托盘图标 API，或支持多窗口独立管理...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的实现方式或 API 设计
+      placeholder: 例如：希望在 Go 侧提供 SetTrayIcon(...) 方法...
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: 补充参考信息（可选）
+      description: 可附上其他框架的类似实现参考或使用场景说明
 
