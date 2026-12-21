@@ -65,7 +65,7 @@ elseif(UNIX)
     add_library(gocef SHARED ${COMMON_SOURCES} linux_window.cpp)
     target_include_directories(gocef PRIVATE ${CEF_ROOT} ${GTK3_INCLUDE_DIRS})
     target_link_libraries(gocef PRIVATE
-        libcef_lib
+        "${CEF_ROOT}/Release/libcef.so"
         libcef_dll_wrapper
         ${CEF_STANDARD_LIBS}
         ${GTK3_LIBRARIES}
