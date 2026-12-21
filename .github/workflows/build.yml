@@ -1,17 +1,15 @@
-name: Build Go CEF App (Cross-Platform)
+name: Build Cross-Platform Go-CEF App
 
 on:
   push:
-    branches: [ "main" ]
-    tags:
-      - 'v*'
-  pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch: # 允许在 GitHub 网页端手动点击触发构建
 
 env:
-  APP_NAME: go-cef-app
-  CEF_VERSION: "131.3.5"
+  APP_NAME: GoCefDemo
+  # 可前往 https://spotifycdn.com 替换为最新的完整版本号
+  CEF_VERSION: "131.3.5+g573f28d+chromium-131.0.6778.205"
 
 jobs:
   build:
@@ -20,123 +18,116 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            platform: windows
-            arch: x64
-            goos: windows
-            goarch: amd64
+            platform_tag: windows-amd64
             cef_platform: windows64
-          - os: macos-latest
-            platform: macos
-            arch: arm64
-            goos: darwin
-            goarch: arm64
+          - os: macos-latest # GitHub 免费版 macos-latest 默认为 Apple Silicon (M1/arm64)
+            platform_tag: macos-arm64
             cef_platform: macosarm64
           - os: ubuntu-latest
-            platform: linux
-            arch: x64
-            goos: linux
-            goarch: amd64
+            platform_tag: linux-amd64
             cef_platform: linux64
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: 1. 检出仓库代码
+      - name: 1. 检出源码
         uses: actions/checkout@v4
 
-      - name: 2. 配置 Go 环境
+      - name: 2. 安装 Go 环境
         uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-          cache: true
 
-      - name: 3. 配置 MSVC (仅 Windows)
-        if: matrix.platform == 'windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: 4. 安装 Linux 构建与 GTK3 依赖 (仅 Linux)
-        if: matrix.platform == 'linux'
+      - name: 3. 安装 Linux 系统编译依赖 (GTK3 & Ninja)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake libgtk-3-dev libnss3-dev libasound2-dev
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config libgtk-3-dev libnss3-dev libxss-dev libasound2-dev
 
-      - name: 5. 缓存 CEF SDK
+      - name: 4. 缓存并下载官方 CEF Minimal SDK
         id: cache-cef
         uses: actions/cache@v4
         with:
-          path: cef_sdk
-          key: cef-sdk-${{ env.CEF_VERSION }}-${{ matrix.cef_platform }}
+          path: third_party/cef
+          key: cef-sdk-${{ matrix.cef_platform }}-${{ env.CEF_VERSION }}
 
-      - name: 下载并解压对应平台 CEF SDK (未命中缓存时)
+      - name: 5. 解压 CEF 二进制包 (缓存未命中时执行)
         if: steps.cache-cef.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          mkdir -p cef_sdk
-          # 根据你的实际 CEF 版本替换下载直链 (Spotify CEF CDN 格式)
-          CEF_URL="https://spotifycdn.com{CEF_VERSION}%2Bg573355d%2Bchromium-131.0.6778.109_${matrix.cef_platform}_minimal.tar.bz2"
-          curl -L "$CEF_URL" -o cef.tar.bz2
-          tar -xjf cef.tar.bz2 -C cef_sdk --strip-components=1
+          mkdir -p third_party/cef
+          ENCODED_VER="${CEF_VERSION//+/%2B}"
+          URL="https://spotifycdn.com{ENCODED_VER}_${{ matrix.cef_platform }}_minimal.tar.bz2"
+          echo "Downloading CEF from: $URL"
+          curl -fL "$URL" -o cef.tar.bz2
+          tar -xjf cef.tar.bz2 --strip-components=1 -C third_party/cef
           rm -f cef.tar.bz2
 
-      - name: 6. 通过 CMake 编译 cpp/ 跨平台桥接库
+      - name: 6. 自动同步 Go 模块依赖 (生成 go.sum)
+        run: go mod tidy
+
+      # ==================== Windows 构建流程 ====================
+      - name: 7. [Windows] 编译 C++ 动态库与 Go 主程序并打包
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S cpp -B cpp/build -G "Visual Studio 17 2022" -A x64
+          cmake --build cpp/build --config Release
+
+          New-Item -ItemType Directory -Force -Path dist/release
+          go build -ldflags="-s -w -H=windowsgui" -o "dist/release/${{ env.APP_NAME }}.exe" .
+
+          Copy-Item "cpp/build/Release/gocef.dll" "dist/release/"
+          Copy-Item "third_party/cef/Release/*" "dist/release/" -Recurse
+          Copy-Item "third_party/cef/Resources/*" "dist/release/" -Recurse
+          # 仅保留中英文语言包以缩减体积
+          Get-ChildItem "dist/release/locales/*.pak" | Where-Object { $_.Name -notin @("zh-CN.pak", "en-US.pak") } | Remove-Item
+
+          Compress-Archive -Path "dist/release/*" -DestinationPath "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.zip"
+
+      # ==================== macOS 构建流程 ====================
+      - name: 8. [macOS] 编译 .app Bundle 并打包
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          mkdir -p dist
-          cmake -S cpp -B cpp/build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCEF_ROOT="$PWD/cef_sdk"
-          cmake --build cpp/build --config Release -j4
+          chmod +x build_mac.sh
+          ./build_mac.sh
+          RES_DIR="dist/${{ env.APP_NAME }}.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources"
+          find "$RES_DIR" -maxdepth 1 -name "*.lproj" ! -name "zh_CN.lproj" ! -name "en.lproj" -exec rm -rf {} +
+          codesign --force --deep --sign - "dist/${{ env.APP_NAME }}.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist/${{ env.APP_NAME }}.app" "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.zip"
 
-      - name: 7. 编译 Go 主程序 (CGO)
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_CPPFLAGS: "-I${{ github.workspace }}/cpp"
-          CGO_LDFLAGS: "-L${{ github.workspace }}/dist -lgocef"
-        run: |
-          go mod tidy
-          if [ "${{ matrix.platform }}" = "windows" ]; then
-            go build -ldflags="-s -w -H=windowsgui" -o "dist/${APP_NAME}.exe" .
-          elif [ "${{ matrix.platform }}" = "macos" ]; then
-            CGO_LDFLAGS="-L${{ github.workspace }}/dist -lgocef -Wl,-rpath,@executable_path/../Frameworks" \
-            go build -ldflags="-s -w" -o "dist/${APP_NAME}" .
-          else
-            CGO_LDFLAGS="-L${{ github.workspace }}/dist -lgocef -Wl,-rpath,\$ORIGIN" \
-            go build -ldflags="-s -w" -o "dist/${APP_NAME}" .
-          fi
-
-      - name: 8. 组装三端运行环境与资源文件
+      # ==================== Linux 构建流程 ====================
+      - name: 9. [Linux] 编译 C++ 动态库与 Go 主程序并打包
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          if [ -d "frontend" ]; then
-            cp -r frontend dist/frontend
-          fi
+          cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build --config Release
 
-          if [ "${{ matrix.platform }}" = "windows" ]; then
-            cp -f cef_sdk/Release/*.dll dist/
-            cp -f cef_sdk/Release/*.bin dist/
-            cp -f cef_sdk/Resources/*.pak dist/
-            cp -f cef_sdk/Resources/*.dat dist/
-            cp -rf cef_sdk/Resources/locales dist/locales
-          elif [ "${{ matrix.platform }}" = "linux" ]; then
-            cp -f cef_sdk/Release/*.so dist/
-            cp -f cef_sdk/Release/*.bin dist/
-            cp -f cef_sdk/Release/chrome-sandbox dist/ || true
-            cp -f cef_sdk/Resources/*.pak dist/
-            cp -f cef_sdk/Resources/*.dat dist/
-            cp -rf cef_sdk/Resources/locales dist/locales
-          elif [ "${{ matrix.platform }}" = "macos" ]; then
-            # 复制 Chromium Embedded Framework.framework 到产物目录
-            cp -Rf "cef_sdk/Release/Chromium Embedded Framework.framework" dist/
-          fi
+          mkdir -p dist/release
+          go build -ldflags="-s -w -extldflags '-Wl,-rpath,\$ORIGIN'" -o "dist/release/${{ env.APP_NAME }}" .
 
-      - name: 9. 上传各平台构建产物 (Artifacts)
+          cp cpp/build/libgocef.so dist/release/
+          cp -r third_party/cef/Release/* dist/release/
+          cp -r third_party/cef/Resources/* dist/release/
+          find dist/release/locales -name "*.pak" ! -name "zh-CN.pak" ! -name "en-US.pak" -delete
+
+          tar -czf "dist/${{ env.APP_NAME }}-${{ matrix.platform_tag }}.tar.gz" -C dist/release .
+
+      # ==================== 上传构建产物 ====================
+      - name: 10. 上传三端构建产物 (Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APP_NAME }}-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/
-          retention-days: 14
+          name: ${{ env.APP_NAME }}-${{ matrix.platform_tag }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+
+      - name: 11. 若触发 Tag 则自动发布到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
