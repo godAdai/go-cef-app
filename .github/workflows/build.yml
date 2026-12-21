@@ -1,1 +1,117 @@
 
+name: Build Go CEF App (Windows)
+
+on:
+  push:
+    branches: [ "main" ]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch: # 允许在 GitHub Actions 网页手动一键触发构建
+
+env:
+  APP_NAME: go-cef-app
+  # 可根据实际需求替换为目标版本的 CEF Windows 64位标准分发包链接 (从 Spotify CEF 自动构建站获取)
+  CEF_DOWNLOAD_URL: "https://spotifycdn.com"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: 1. 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 2. 配置 Go 环境
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: 3. 配置 MSVC 编译环境 (供 CMake 与 CGO 使用)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 4. 缓存并下载 CEF SDK
+        id: cache-cef
+        uses: actions/cache@v4
+        with:
+          path: cef_sdk
+          key: windows-cef-sdk-131.3.5
+
+      - name: 下载并解压 CEF (若未命中缓存)
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path cef_sdk
+          Invoke-WebRequest -Uri "$env:CEF_DOWNLOAD_URL" -OutFile "cef.tar.bz2"
+          tar -xjf cef.tar.bz2 -C cef_sdk --strip-components=1
+          Remove-Item cef.tar.bz2
+
+      - name: 5. 编译 CEF C++ Wrapper (libcef_dll_wrapper)
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          cd cef_sdk
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DUSE_SANDBOX=OFF -DCEF_RUNTIME_LIBRARY_FLAG=/MD
+          cmake --build build --config Release --target libcef_dll_wrapper
+
+      - name: 6. 编译 C++ 桥接动态库 (cpp/gocef)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          # 将 cpp/ 目录下的 C++ 源码编译为 gocef.dll，链接 libcef.lib 与 libcef_dll_wrapper.lib
+          cl /LD /O2 /MD /std:c++17 /EHsc /DWIN32 /DNDEBUG `
+            /I"cef_sdk" /I"cpp" `
+            cpp/*.cpp `
+            /Fe:"dist/gocef.dll" `
+            /link /LIBPATH:"cef_sdk/Release" /LIBPATH:"cef_sdk/build/libcef_dll_wrapper/Release" `
+            libcef.lib libcef_dll_wrapper.lib user32.lib shell32.lib
+
+      - name: 7. 编译 Go 主程序 (隐藏黑框窗口)
+        shell: pwsh
+        env:
+          CGO_ENABLED: "1"
+          GOOS: "windows"
+          GOARCH: "amd64"
+          # 让 CGO 能找到 cpp/gocef.h 头文件与编译出的 gocef.lib
+          CGO_CPPFLAGS: "-I${{ github.workspace }}/cpp"
+          CGO_LDFLAGS: "-L${{ github.workspace }}/dist -lgocef"
+        run: |
+          go mod tidy
+          go build -ldflags="-s -w -H=windowsgui" -o "dist/${{ env.APP_NAME }}.exe" .
+
+      - name: 8. 组装完整运行环境 (前端页面 + CEF 运行时文件)
+        shell: pwsh
+        run: |
+          # 复制前端静态资源 (如使用 //go:embed 打包进 exe，可注释掉此行)
+          if (Test-Path "frontend") {
+            Copy-Item -Recurse -Force "frontend" "dist/frontend"
+          }
+          # 复制 CEF 核心 DLL 与资源文件到 dist 目录
+          Copy-Item -Force "cef_sdk/Release/*.dll" "dist/"
+          Copy-Item -Force "cef_sdk/Release/*.bin" "dist/"
+          Copy-Item -Force "cef_sdk/Resources/*.pak" "dist/"
+          Copy-Item -Force "cef_sdk/Resources/*.dat" "dist/"
+          Copy-Item -Recurse -Force "cef_sdk/Resources/locales" "dist/locales"
+
+      - name: 9. 打包并上传构建产物 (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-windows-x64
+          path: dist/
+          retention-days: 14
+
+      - name: 10. 自动发布 GitHub Release (仅当推送 v* 标签时触发)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/* -DestinationPath "${{ env.APP_NAME }}-windows-x64.zip"
+        # 配合 softprops/action-gh-release 自动挂载附件
+      - name: 上传 Release 压缩包
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.APP_NAME }}-windows-x64.zip
