@@ -9,11 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"https://github.com"
 )
 
 //go:embed all:frontend
@@ -106,10 +107,32 @@ func onLoadAsset(pathPtr *byte, outData *uintptr, outLen *int32, outMime *byte, 
 	}
 	*outLen = int32(len(data))
 
-	mimeType := mime.TypeByExtension(filepath.Ext(relPath))
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
+	ext := strings.ToLower(filepath.Ext(relPath))
+	var mimeType string
+	switch ext {
+	case ".html", ".htm":
+		mimeType = "text/html; charset=utf-8"
+	case ".css":
+		mimeType = "text/css; charset=utf-8"
+	case ".js", ".mjs":
+		mimeType = "application/javascript; charset=utf-8"
+	case ".json":
+		mimeType = "application/json; charset=utf-8"
+	case ".svg":
+		mimeType = "image/svg+xml"
+	case ".png":
+		mimeType = "image/png"
+	case ".jpg", ".jpeg":
+		mimeType = "image/jpeg"
+	case ".woff2":
+		mimeType = "font/woff2"
+	default:
+		mimeType = mime.TypeByExtension(ext)
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
 	}
+
 	mimeBytes := append([]byte(mimeType), 0)
 	if len(mimeBytes) <= int(mimeBufLen) {
 		mimeDst := unsafe.Slice(outMime, len(mimeBytes))
@@ -117,7 +140,6 @@ func onLoadAsset(pathPtr *byte, outData *uintptr, outLen *int32, outMime *byte, 
 	}
 	return 1
 }
-
 func onJsCallGo(reqID uint64, payloadPtr *byte) uintptr {
 	raw := cStrToGo(payloadPtr)
 
