@@ -1,34 +1,90 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
-# Binaries for programs and plugins
+# ========================
+# 编译产物与可执行文件
+# ========================
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-
-# Test binary, built with `go test -c`
-*.test
-
-# Code coverage profiles and other test artifacts
+*.a
+*.lib
+*.o
+*.obj
+*.exp
+*.pdb
 *.out
-coverage.html
-coverage.txt
-coverage.xml
-*.coverprofile
-profile.cov
+*.app/
 
-# Dependency directories (remove the comment below to include it)
-# vendor/
+# Go 测试与性能分析产物
+*.test
+*.prof
+coverage.out
 
-# Go workspace file
-go.work
-go.work.sum
+# ========================
+# 构建输出与打包目录
+# ========================
+bin/
+build/
+dist/
+out/
+release/
+output/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
 
-# env file
+# ========================
+# CEF 庞大的二进制与运行时缓存 (关键)
+# ========================
+cef/
+cef_binary/
+cef_binary_*/
+third_party/cef/
+*.pak
+*.dat
+*.bin
+icudtl.dat
+v8_context_snapshot.bin
+snapshot_blob.bin
+chrome_elf.dll
+libcef.dll
+libEGL.dll
+libGLESv2.dll
+d3dcompiler_*.dll
+vk_swiftshader.dll
+vulkan-1.dll
+locales/
+swiftshader/
+
+# CEF 运行时产生的用户缓存与日志
+debug.log
+blob_storage/
+Cache/
+Code Cache/
+GPUCache/
+Local Storage/
+Session Storage/
+
+# ========================
+# 前端依赖 (如有使用构建工具)
+# ========================
+node_modules/
+.vite/
+.parcel-cache/
+
+# ========================
+# 编辑器、IDE 与系统文件
+# ========================
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地环境与敏感配置
 .env
-
-# Editor/IDE
-# .idea/
-# .vscode/
+.env.local
+*.local
