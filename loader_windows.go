@@ -6,7 +6,9 @@ package main
 import (
 	"path/filepath"
 	"syscall"
+	"unsafe"
 )
+
 
 func loadCrossPlatformLibs() error {
 	exeDir := getExeDir()
