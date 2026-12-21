@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com"
+	"github.com/ebitengine/purego"
 )
 
 func loadCrossPlatformLibs() error {
