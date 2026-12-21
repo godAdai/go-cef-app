@@ -40,14 +40,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build pkg-config libgtk-3-dev libnss3-dev libxss-dev libasound2-dev
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config libgtk-3-dev libnss3-dev libxss-dev libasound2-dev xz-utils
 
       - name: 4. 缓存官方 CEF Minimal SDK
         id: cache-cef
         uses: actions/cache@v4
         with:
           path: third_party/cef
-          key: cef-sdk-stable-${{ matrix.cef_platform }}
+          key: cef-sdk-v3-${{ matrix.cef_platform }}
 
       - name: 5. 自动获取并解压最新稳定版 CEF Minimal SDK
         if: steps.cache-cef.outputs.cache-hit != 'true'
@@ -70,9 +70,9 @@ jobs:
                   break
           ")
           echo "Resolved CEF URL: $DOWNLOAD_URL"
-          curl -fL "$DOWNLOAD_URL" -o cef.tar.bz2
-          tar -xjf cef.tar.bz2 --strip-components=1 -C third_party/cef
-          rm -f cef.tar.bz2
+          curl -fL "$DOWNLOAD_URL" -o cef_archive.tar
+          tar -xf cef_archive.tar --strip-components=1 -C third_party/cef
+          rm -f cef_archive.tar
 
       - name: 6. 自动同步 Go 模块依赖 (生成 go.sum)
         run: go mod tidy
