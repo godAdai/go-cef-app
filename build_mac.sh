@@ -34,7 +34,7 @@ cp -R "${CEF_DIR}/Release/Chromium Embedded Framework.framework" "${APP_BUNDLE}/
 # 写入主应用 Info.plist
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>${APP_NAME}</string>
@@ -62,7 +62,7 @@ for VARIANT in "${HELPER_VARIANTS[@]}"; do
     SUFFIX=$(echo "${VARIANT}" | tr -d '()' | tr ' ' '-' | tr '[:upper:]' '[:lower:]')
     cat > "${HELPER_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>${HELPER_NAME}</string>
